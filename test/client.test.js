@@ -33,3 +33,19 @@ test("a report restored after temporary failure reuses its original ID", async (
   assert.equal(await online.close(), true);
   assert.deepEqual(queue, []);
 });
+
+test("scoped dependencies remain external when their file path is redacted", async () => {
+  const events = [];
+  const client = init({ ...options, fetch: async (_, request) => {
+    events.push(...JSON.parse(request.body).events);
+    return new Response(null, { status: 202 });
+  } });
+  const error = new Error("Example");
+  error.stack = "Error: Example\n    at load (/app/node_modules/@scope/package/index.js:12:8)\n    at run (/app/main.js:4:2)";
+  client.captureException(error);
+  await client.close();
+  const frames = events[0].exceptions[0].frames;
+  assert.equal(frames[0].inApp, false);
+  assert.equal(frames[0].file, "/[redacted]");
+  assert.equal(frames[1].inApp, true);
+});

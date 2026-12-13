@@ -33,13 +33,17 @@ function parseFrames(stack, inApp) {
     const match = row.trim().match(/^(?:at\s+(?:(.*?)\s+\()?|(.*?)@)([^\s()]+):(\d+):(\d+)\)?$/);
     if (!match) return [];
     const [, nodeFunction, browserFunction, path, line, column] = match;
-    const file = cleanText(path.split(/[?#]/, 1)[0], 512);
+    const pathname = path.split(/[?#]/, 1)[0];
+    // Redaction can erase node_modules in scoped dependency paths. Classify
+    // locally first and expose only the sanitized path to custom callbacks.
+    const dependency = /(?:node_modules|^node:|^native$)/.test(pathname);
+    const file = cleanText(pathname, 512);
     const rowNumber = Number(line);
     const colNumber = Number(column);
     if (rowNumber < 1 || rowNumber > 10_000_000 || colNumber > 10_000_000) return [];
     return [{
       file, function: cleanText(nodeFunction || browserFunction, 256), line: rowNumber, column: colNumber,
-      inApp: inApp ? !!inApp(file) : !/(?:node_modules|^node:|^native$)/.test(file),
+      inApp: inApp ? !!inApp(file) : !dependency,
     }];
   }).slice(0, 100);
 }
