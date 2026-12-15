@@ -1,12 +1,13 @@
 {
   "name": "@totono/error-reporting",
-  "version": "0.2.1",
+  "version": "1.0.0",
   "type": "module",
   "exports": {
     ".": "./client.js",
     "./browser": "./browser.js",
     "./node": "./node.js",
     "./react": "./react.js",
+    "./sentry": "./sentry.js",
     "./next": "./next.js"
   },
   "peerDependencies": {

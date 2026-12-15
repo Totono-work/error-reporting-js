@@ -23,6 +23,27 @@ The React entry point exports `ErrorBoundary` with `client` and `fallback` props
 
 The SDK sends reports to Totono automatically. The project key is public and write-only. You can embed it in your app. Configure the browser origin in the project. Explicitly enable identifiable user context and allowlisted request fields both in the SDK and the project before sending them. Send only diagnostic data you are authorized to collect.
 
+## Use with Sentry
+
+If Sentry already captures errors, use this bridge instead of initializing the browser or Node reporter. It installs no global handlers and requires no additional Sentry dependency.
+
+```js
+import { createSentryBridge } from "@totono/error-reporting/sentry";
+
+const bridge = createSentryBridge({
+  key: PUBLIC_INGESTION_KEY,
+  platform: "web", // Use "node" on the server.
+  release: BUILD_VERSION,
+  environment: "production",
+});
+
+Sentry.init({ ...sentryOptions, beforeSend: bridge.beforeSend });
+```
+
+If you already filter events in `beforeSend`, pass only accepted events to `bridge.beforeSend` after filtering. It returns the original event unchanged even if Totono is unavailable. A missing or invalid key disables forwarding. Await `bridge.flush()` during orderly shutdown.
+
+The bridge sends the latest exception or message, severity, source locations and a `sentry_event_id` tag. It excludes Sentry user data, request context and breadcrumbs. Supply `redact(message)` for application-specific message scrubbing and `getUser()` for per-event user context. Names and emails require `allowIdentifiableUser: true` and project opt-in.
+
 ## Upload source maps for symbolication
 
 Generate source maps for the bundles you deploy. Keep the `.map` files out of your public assets and upload them from CI using the project's artifact key as the `TOTONO_ERROR_ARTIFACT_KEY` secret.
