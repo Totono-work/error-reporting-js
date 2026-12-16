@@ -85,7 +85,7 @@ export function createClient(options) {
   const outsideScope = options.outsideScope ?? (callback => callback());
   const encoder = new TextEncoder();
   const fresh = event => Number.isFinite(Date.parse(event.timestamp)) && Date.parse(event.timestamp) > Date.now() - MAX_AGE;
-  const recentObjects = new WeakSet();
+  const recentObjects = new WeakMap();
   const cleanups = new Set();
   const breadcrumbs = [];
   let tags = {};
@@ -121,8 +121,8 @@ export function createClient(options) {
     if (closed) return;
     try {
       if (value && typeof value === "object") {
-        if (recentObjects.has(value)) return;
-        recentObjects.add(value);
+        if (recentObjects.has(value)) return recentObjects.get(value);
+        recentObjects.set(value, undefined);
       }
       if (sampleRate < 1 && Math.random() >= sampleRate) return;
       const parent = options.scope?.();
@@ -153,6 +153,7 @@ export function createClient(options) {
       while (queue.length > 1 && encoder.encode(JSON.stringify(queue)).length > MAX_BYTES) queue.shift();
       persist();
       schedule();
+      if (value && typeof value === "object") recentObjects.set(value, event.id);
       return event.id;
     } catch {
       return undefined;

@@ -87,3 +87,9 @@ Adjust the glob and bundle paths to match your build output and reported stack f
 ## Optional startup reporting
 
 Set `reportStartup: true` alongside a known `release` in the browser or Node initializer to let Totono discover versions before the first error. This sends a single best-effort observation per initialization using the existing ingestion key. It contains only platform, release, build and environment. It creates no issue and cannot confirm a rollout. Leave the option off for builds where startup traffic is undesirable.
+
+## Sharing a Totono error ID
+
+`captureException` and `captureMessage` return the native event UUID when queued. Repeating a capture of the same error object returns its original UUID without queuing a duplicate. A skipped capture returns `undefined`. A UUID alone does not confirm delivery.
+
+Express error middleware exposes the UUID in `res.locals.totonoEventId` for captured server errors. React fallback functions receive an optional `eventId` after capture. Show the UUID to support staff or paste it into Issues search. An optional `tags.errorId` is a separate application reference and never replaces the UUID.

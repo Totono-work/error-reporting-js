@@ -62,7 +62,10 @@ export function init(options) {
       return (error, req, res, next) => {
         try {
           const status = Number(error?.status ?? error?.statusCode ?? (res.statusCode >= 400 ? res.statusCode : 500));
-          if (status >= 500) client.captureException(error, { request: { status } });
+          if (status >= 500) {
+            const eventId = client.captureException(error, { request: { status } });
+            if (eventId && res.locals) res.locals.totonoEventId = eventId;
+          }
         } catch {
           // A malformed error must not disrupt the application's error handler.
         }

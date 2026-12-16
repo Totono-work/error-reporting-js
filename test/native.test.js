@@ -109,3 +109,27 @@ test("startup reporting is opt-in and excludes user, request and device context"
     platform: "node", release: "app@abc", environment: "staging", build: "7",
   } }]);
 });
+
+test("native IDs survive rethrows and remain independent of external tags", async () => {
+  const { events, options } = fixture();
+  const client = init(options);
+  const fail = client.errorHandler();
+  const first = new Error("first");
+  const nativeId = client.captureException(first);
+  const response = { locals: {} };
+  fail(first, {}, response, () => {});
+  assert.ok(nativeId);
+  assert.equal(response.locals.totonoEventId, nativeId);
+  const externalId = "a".repeat(32);
+  const second = { locals: {} };
+  client.withScope({ tags: { errorId: externalId } }, () => fail(new Error("second"), {}, second, () => {}));
+  const ignored = { locals: {} };
+  fail(Object.assign(new Error("ignored"), { status: 400 }), {}, ignored, () => {});
+  assert.equal(ignored.locals.totonoEventId, undefined);
+  await client.close();
+  assert.equal(events.length, 2);
+  assert.equal(events[0].id, nativeId);
+  assert.equal(events[1].id, second.locals.totonoEventId);
+  assert.notEqual(events[1].id, externalId);
+  assert.equal(events[1].tags.errorId, externalId);
+});
