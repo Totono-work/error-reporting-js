@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { init } from "../node.js";
+import { init as browser } from "../browser.js";
+
+function fixture() {
+  const events = [];
+  const options = {
+    key: "ttr_" + "a".repeat(43), captureFatal: false, autoBreadcrumbs: true,
+    allowedRequestFields: ["route", "method", "status", "durationMs"],
+    fetch: async (_, request) => {
+      events.push(...JSON.parse(request.body).events);
+      return new Response(null, { status: 202 });
+    },
+  };
+  return { events, options };
+}
+
+test("Express isolates concurrent requests, retains templates and forwards errors exactly once", async () => {
+  const { events, options } = fixture();
+  const client = init(options);
+  const handle = client.requestHandler();
+  const fail = client.errorHandler();
+  assert.equal(fail.length, 4);
+  await Promise.all(["GET", "POST"].map(method => handle({
+    method, url: "/private-id?secret=yes", headers: { cookie: "private-cookie" },
+    body: "private-body", route: { path: "/:id" },
+  }, { statusCode: 200 }, async () => {
+    await Promise.resolve();
+    client.addBreadcrumb("scope", method);
+    const error = new Error(method);
+    let next;
+    fail(error, {}, {}, value => { next = value; });
+    assert.equal(next, error);
+    client.captureException(error);
+  })));
+  fail(Object.assign(new Error("ignored"), { status: 400 }), {}, {}, () => {});
+  await client.close();
+  assert.equal(events.length, 2);
+  for (const event of events) {
+    const method = event.exceptions[0].message;
+    assert.equal(event.request.method, method);
+    assert.equal(event.request.route, "/:id");
+    assert.equal(event.request.status, 500);
+    assert.ok(event.request.durationMs >= 0);
+    assert.deepEqual(event.breadcrumbs.map(item => item.message), [method, method]);
+    assert.doesNotMatch(JSON.stringify(event), /private-/);
+  }
+});
+
+test("redacts cause chains, honors scope and project-side opt-in prerequisites", async () => {
+  const { events, options } = fixture();
+  const client = init({ ...options, allowedRequestFields: [], redact: text => text.replaceAll("private", "safe") });
+  client.withScope({ tags: { parent: true }, request: { method: "POST" } }, () => {
+    client.addBreadcrumb("sample", "private");
+    client.captureException(new Error("private", { cause: new Error("private") }), { tags: { child: true } });
+  });
+  await client.close();
+  assert.deepEqual(events[0].request, {});
+  assert.deepEqual(events[0].tags, { parent: true, child: true });
+  assert.deepEqual(events[0].exceptions.map(item => item.message), ["safe", "safe"]);
+  assert.equal(events[0].breadcrumbs[0].message, "safe");
+  const disabled = init({ ...options, sampleRate: 0 });
+  assert.equal(disabled.captureMessage("skip"), undefined);
+  await disabled.close();
+  assert.equal(events.length, 1);
+});
+
+test("browser records metadata only and restores global handlers", async () => {
+  const { events, options } = fixture();
+  const warn = () => {};
+  const fetch = async () => ({ status: 404 });
+  const previous = globalThis.window;
+  globalThis.window = Object.assign(new EventTarget(), { fetch, console: { warn } });
+  try {
+    const client = browser({ ...options, persistQueue: false });
+    window.console.warn("private-argument");
+    await window.fetch("/private-url");
+    window.dispatchEvent(new Event("popstate"));
+    const error = new Error("browser");
+    window.dispatchEvent(Object.assign(new Event("error"), { error }));
+    client.captureException(error);
+    await client.close();
+    assert.equal(events.length, 1);
+    assert.deepEqual(events[0].breadcrumbs.map(item => item.message), ["warn", "404", "popstate"]);
+    assert.equal(window.fetch, fetch);
+    assert.equal(window.console.warn, warn);
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+});

@@ -16,7 +16,10 @@ export interface ReportingOptions {
   allowIdentifiableUser?: boolean;
   allowedRequestFields?: string[];
   isApplicationFrame?: (file: string) => boolean;
-  shouldSend?: (event: unknown) => boolean;
+  getUser?: () => ErrorScope["user"];
+  redact?: (message: string) => string;
+  sampleRate?: number;
+  shouldSend?: (event: { exceptions: { type: string; message: string; frames: { file: string }[] }[] }) => boolean;
   fetch?: typeof fetch;
 }
 export interface ReportingClient {

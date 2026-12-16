@@ -23,26 +23,28 @@ The React entry point exports `ErrorBoundary` with `client` and `fallback` props
 
 The SDK sends reports to Totono automatically. The project key is public and write-only. You can embed it in your app. Configure the browser origin in the project. Explicitly enable identifiable user context and allowlisted request fields both in the SDK and the project before sending them. Send only diagnostic data you are authorized to collect.
 
-## Use with Sentry
+## Native capture in version 1.1.0
 
-If Sentry already captures errors, use this bridge instead of initializing the browser or Node reporter. It installs no global handlers and requires no additional Sentry dependency.
+Initialize a single client per application. Use captureException for handled errors and captureMessage for diagnostic messages. Totono suppresses repeated captures of the same error object per client.
 
 ```js
-import { createSentryBridge } from "@totono/error-reporting/sentry";
+import { init } from "@totono/error-reporting/node";
 
-const bridge = createSentryBridge({
-  key: PUBLIC_INGESTION_KEY,
-  platform: "web", // Use "node" on the server.
-  release: BUILD_VERSION,
-  environment: "production",
+const reporter = init({
+  key: process.env.TOTONO_ERROR_KEY,
+  allowedRequestFields: ["method", "route", "status", "durationMs", "requestId"],
+  autoBreadcrumbs: true,
 });
-
-Sentry.init({ ...sentryOptions, beforeSend: bridge.beforeSend });
+app.use(reporter.requestHandler());
+// Register Express routes here.
+app.use(reporter.errorHandler()); // before your final error middleware
 ```
 
-If you already filter events in `beforeSend`, pass only accepted events to `bridge.beforeSend` after filtering. It returns the original event unchanged even if Totono is unavailable. A missing or invalid key disables forwarding. Await `bridge.flush()` during orderly shutdown.
+Only the matched route template is collected. Express may supply a router-relative template. No raw URL, query, headers or body are read. Status and duration describe the moment of capture. An inferred error status defaults to 500. The error handler reports server errors and passes the original error along. Automatic Node HTTP breadcrumbs record method and status in the current scope. Nested scopes inherit a copy of the parent breadcrumbs.
 
-The bridge sends the latest exception or message, severity, source locations and a `sentry_event_id` tag. It excludes Sentry user data, request context and breadcrumbs. Supply `redact(message)` for application-specific message scrubbing and `getUser()` for per-event user context. Names and emails require `allowIdentifiableUser: true` and project opt-in.
+Browser autoBreadcrumbs records navigation kinds, console levels and fetch/XHR outcomes without arguments or URLs. Initialize once and call close() to remove listeners. Set persistQueue to false for memory-only buffering. React ErrorBoundary accepts a client with captureException and an optional fallback function receiving { error, resetError }.
+
+Use getUser for dynamic identity, redact for exception text and breadcrumb messages, shouldSend for event filtering, and sampleRate from 0 to 1 (default 1). Keep tags and custom request fields free of private data.
 
 ## Upload source maps for symbolication
 

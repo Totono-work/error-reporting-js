@@ -1,3 +1,7 @@
 import { Component, type ReactNode } from "react";
-import type { ReportingClient } from "./client.js";
-export class ErrorBoundary extends Component<{ client: ReportingClient; fallback?: ReactNode; children?: ReactNode }> {}
+export type FallbackRender = (props: { error: Error; resetError: () => void }) => ReactNode;
+export class ErrorBoundary extends Component<{
+  client: { captureException(error: unknown): unknown };
+  fallback?: ReactNode | FallbackRender;
+  children?: ReactNode;
+}> {}

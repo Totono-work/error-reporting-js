@@ -78,8 +78,11 @@ function cleanUser(user, identifiable) {
 
 export function createClient(options) {
   if (!/^ttr_[\w-]{43}$/.test(options.key)) throw new TypeError("invalid_ingestion_key");
+  const sampleRate = options.sampleRate ?? 1;
+  if (!(sampleRate >= 0 && sampleRate <= 1)) throw new RangeError("invalid_sample_rate");
   const transport = options.fetch ?? globalThis.fetch.bind(globalThis);
   const allowedFields = new Set(options.allowedRequestFields);
+  const outsideScope = options.outsideScope ?? (callback => callback());
   const encoder = new TextEncoder();
   const fresh = event => Number.isFinite(Date.parse(event.timestamp)) && Date.parse(event.timestamp) > Date.now() - MAX_AGE;
   const recentObjects = new WeakSet();
@@ -107,10 +110,10 @@ export function createClient(options) {
 
   function schedule(delay = 1000) {
     if (closed || !queue.length || timer !== undefined) return;
-    timer = setTimeout(() => {
+    timer = outsideScope(() => setTimeout(() => {
       timer = undefined;
       void flush();
-    }, Math.max(delay, retryAt - Date.now()));
+    }, Math.max(delay, retryAt - Date.now())));
     timer.unref?.();
   }
 
@@ -121,16 +124,25 @@ export function createClient(options) {
         if (recentObjects.has(value)) return;
         recentObjects.add(value);
       }
-      const scoped = { ...options.scope?.(), ...context };
+      if (sampleRate < 1 && Math.random() >= sampleRate) return;
+      const parent = options.scope?.();
+      const scoped = { ...parent, ...context };
+      const exceptions = collectExceptions(value, options.isApplicationFrame);
+      if (options.redact) {
+        for (const exception of exceptions) {
+          exception.message = cleanText(options.redact(exception.message), 2048);
+          exception.type = cleanText(options.redact(exception.type), 160) || "Error";
+        }
+      }
       const event = {
         id: (options.randomUUID ?? (() => globalThis.crypto.randomUUID()))(),
         timestamp: new Date().toISOString(), platform: options.platform,
         release: cleanText(options.release, 100) || "unknown", build: cleanText(options.build, 100),
         environment: cleanText(options.environment ?? "production", 64), severity: scoped.severity ?? "error",
-        exceptions: collectExceptions(value, options.isApplicationFrame), breadcrumbs: breadcrumbs.slice(),
-        tags: cleanFields({ ...tags, ...scoped.tags }), device: cleanFields(options.device),
-        user: cleanUser(scoped.user ?? user, options.allowIdentifiableUser === true),
-        request: cleanFields(scoped.request, key => allowedFields.has(key)),
+        exceptions, breadcrumbs: (parent?.breadcrumbs ?? breadcrumbs).slice(),
+        tags: cleanFields({ ...tags, ...parent?.tags, ...context.tags }), device: cleanFields(options.device),
+        user: cleanUser(scoped.user ?? options.getUser?.() ?? user, options.allowIdentifiableUser === true),
+        request: cleanFields({ ...parent?.request, ...context.request }, key => allowedFields.has(key)),
         fingerprint: scoped.fingerprint?.slice(0, 8).map(value => cleanText(value, 128)).filter(Boolean),
       };
       if (!event.fingerprint?.length) delete event.fingerprint;
@@ -187,7 +199,7 @@ export function createClient(options) {
   function flush(timeout = 5000) {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    if (!pending) pending = send(timeout).finally(() => {
+    if (!pending) pending = outsideScope(() => send(timeout)).finally(() => {
       pending = undefined;
       schedule();
     });
@@ -199,8 +211,13 @@ export function createClient(options) {
     captureException,
     captureMessage(message, context) { return captureException({ name: "Message", message }, context); },
     addBreadcrumb(category, message) {
-      breadcrumbs.push({ timestamp: new Date().toISOString(), category: cleanText(category, 80), message: cleanText(message, 512) });
-      if (breadcrumbs.length > 50) breadcrumbs.shift();
+      if (closed) return;
+      try {
+        const list = options.scope?.()?.breadcrumbs ?? breadcrumbs;
+        list.push({ timestamp: new Date().toISOString(), category: cleanText(category, 80),
+          message: cleanText(options.redact ? options.redact(message) : message, 512) });
+        if (list.length > 50) list.shift();
+      } catch {}
     },
     setTag(key, value) { tags = cleanFields({ ...tags, [key]: value }); },
     setUser(value) { user = cleanUser(value, options.allowIdentifiableUser === true); },
