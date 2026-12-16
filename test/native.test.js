@@ -90,3 +90,22 @@ test("browser records metadata only and restores global handlers", async () => {
     else globalThis.window = previous;
   }
 });
+
+test("startup reporting is opt-in and excludes user, request and device context", async () => {
+  const calls = [];
+  const options = {
+    ...fixture().options, release: "app@abc", environment: "staging", build: "7",
+    device: { name: "private" }, getUser: () => ({ id: "private" }),
+    fetch: async (_, request) => {
+      calls.push(JSON.parse(request.body));
+      return new Response(null, { status: 202 });
+    },
+  };
+  await init(options).close();
+  await init({ ...options, reportStartup: true, release: undefined }).close();
+  assert.equal(calls.length, 0);
+  await init({ ...options, reportStartup: true }).close();
+  assert.deepEqual(calls, [{ version: 1, runtime: {
+    platform: "node", release: "app@abc", environment: "staging", build: "7",
+  } }]);
+});

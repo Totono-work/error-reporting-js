@@ -159,6 +159,23 @@ export function createClient(options) {
     }
   }
 
+  async function post(data, timeout) {
+    return transport(ingestionEndpoint, {
+      method: "POST", credentials: "omit", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Totono-Error-Key": options.key },
+      body: JSON.stringify({ version: 1, ...data }), signal: AbortSignal.timeout(Math.max(1, timeout)),
+    });
+  }
+
+  // Never replay a stale startup from the error queue or carry request/user context.
+  if (options.reportStartup === true && options.release?.trim() && options.release !== "unknown") {
+    const runtime = {
+      platform: options.platform, release: cleanText(options.release, 100), build: cleanText(options.build, 100),
+      environment: cleanText(options.environment ?? "production", 64),
+    };
+    void outsideScope(() => post({ runtime }, 3000)).catch(() => {});
+  }
+
   async function send(timeout) {
     if (Date.now() < retryAt) return false;
     const deadline = Date.now() + timeout;
@@ -168,12 +185,7 @@ export function createClient(options) {
       const batch = queue.slice(0, 10);
       const ids = new Set(batch.map(event => event.id));
       try {
-        const response = await transport(ingestionEndpoint, {
-          method: "POST", credentials: "omit", redirect: "error",
-          headers: { "Content-Type": "application/json", "X-Totono-Error-Key": options.key },
-          body: JSON.stringify({ version: 1, events: batch }),
-          signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-        });
+        const response = await post({ events: batch }, deadline - Date.now());
         if (response.status === 429 || response.status >= 500) {
           const seconds = Number(response.headers.get("Retry-After"));
           if (seconds > 0) retryAt = Date.now() + Math.min(seconds, 86_400) * 1000;

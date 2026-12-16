@@ -83,3 +83,7 @@ done
 ```
 
 Adjust the glob and bundle paths to match your build output and reported stack frames. If you also build server bundles, run a separate upload step with `node` and the paths from server stack frames. Publish the generated JavaScript without the `.map` files.
+
+## Optional startup reporting
+
+Set `reportStartup: true` alongside a known `release` in the browser or Node initializer to let Totono discover versions before the first error. This sends a single best-effort observation per initialization using the existing ingestion key. It contains only platform, release, build and environment. It creates no issue and cannot confirm a rollout. Leave the option off for builds where startup traffic is undesirable.

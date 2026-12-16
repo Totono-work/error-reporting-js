@@ -19,6 +19,7 @@ export interface ReportingOptions {
   getUser?: () => ErrorScope["user"];
   redact?: (message: string) => string;
   sampleRate?: number;
+  reportStartup?: boolean;
   shouldSend?: (event: { exceptions: { type: string; message: string; frames: { file: string }[] }[] }) => boolean;
   fetch?: typeof fetch;
 }
